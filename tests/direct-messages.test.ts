@@ -41,6 +41,14 @@ describe("buildDirectMessageHelp", () => {
     expect(content).toContain("`status`");
     expect(content).toContain("`spawn`");
   });
+
+  it("lists the subcommands inside a subcommand group", () => {
+    const { content } = buildDirectMessageHelp();
+    for (const sub of ["import", "list", "run", "delete"]) {
+      expect(content).toContain(`\`commands ${sub}\``);
+    }
+    expect(content).not.toContain("`commands`,");
+  });
 });
 
 describe("handleFreshDirectMessage", () => {

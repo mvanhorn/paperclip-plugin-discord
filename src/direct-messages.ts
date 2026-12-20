@@ -21,9 +21,19 @@ export function isFreshDirectMessage(message: MessageCreateEvent): boolean {
 /** The help reply, built from the registered slash command definitions. */
 export function buildDirectMessageHelp(): DiscordMessage {
   const lines = SLASH_COMMANDS.map((command) => {
+    // Type 1 is a subcommand; type 2 is a subcommand group whose own options
+    // are subcommands, listed as "group sub" (for example `commands list`).
     const subcommands = (command.options ?? [])
-      .filter((option) => option.type === 1)
-      .map((option) => `\`${option.name}\``)
+      .flatMap((option) => {
+        if (option.type === 1) return [option.name];
+        if (option.type === 2) {
+          return (option.options ?? [])
+            .filter((child) => child.type === 1)
+            .map((child) => `${option.name} ${child.name}`);
+        }
+        return [];
+      })
+      .map((name) => `\`${name}\``)
       .join(", ");
     const suffix = subcommands ? ` (${subcommands})` : "";
     return `- \`/${command.name}\`: ${command.description}${suffix}`;
