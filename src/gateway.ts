@@ -6,6 +6,7 @@ const GATEWAY_ENCODING = "json";
 const GUILD_INTENT = 1;
 const GUILD_VOICE_STATES_INTENT = 128;
 const GUILD_MESSAGES_INTENT = 512;
+const DIRECT_MESSAGES_INTENT = 4096;
 const MESSAGE_CONTENT_INTENT = 32768;
 
 // --- Reconnect policy tuning (exported for tests) ---
@@ -68,6 +69,8 @@ interface InteractionCreateEvent {
 export interface MessageCreateEvent {
   id: string;
   channel_id: string;
+  /** Absent for a direct message. */
+  guild_id?: string;
   content: string;
   author: { id: string; username: string; bot?: boolean };
   message_reference?: {
@@ -309,7 +312,7 @@ export async function connectGateway(
   const intents =
     GUILD_INTENT |
     (enableVoice ? GUILD_VOICE_STATES_INTENT : 0) |
-    (listenForMessages ? GUILD_MESSAGES_INTENT : 0) |
+    (listenForMessages ? GUILD_MESSAGES_INTENT | DIRECT_MESSAGES_INTENT : 0) |
     (includeMessageContent ? MESSAGE_CONTENT_INTENT : 0);
 
   // Voice dispatch subscribers. Sets (not arrays) so subscribers can be removed

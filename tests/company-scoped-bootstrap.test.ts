@@ -915,3 +915,95 @@ describe("registration contract", () => {
     expect(result.error).toMatch(/not configured yet/);
   });
 });
+
+describe("direct messages (#54)", () => {
+  function messagePosts(ctx: any): Array<{ url: string; body: any }> {
+    return (ctx.http.fetch.mock.calls as any[])
+      .filter(([url]) => typeof url === "string" && /\/channels\/[^/]+\/messages$/.test(url))
+      .map(([url, init]) => ({ url, body: JSON.parse(init?.body ?? "{}") }));
+  }
+
+  async function startInbound() {
+    const host = buildHost();
+    await definition().setup(host.ctx);
+    await host.deliver(COMPANY_A, storedConfig({ enableInbound: true }));
+    const onMessage = gatewayConnects[gatewayConnects.length - 1].onMessage;
+    expect(onMessage).toBeTypeOf("function");
+    host.ctx.http.fetch.mockClear();
+    host.ctx.logger.info.mockClear();
+    return { host, onMessage: onMessage as (m: any) => Promise<void> };
+  }
+
+  it("logs a fresh DM and replies in the DM channel with /clip and /acp help", async () => {
+    const { host, onMessage } = await startInbound();
+
+    await onMessage({
+      id: "m1",
+      channel_id: "dm-channel-1",
+      content: "hello bot",
+      author: { id: "u1", username: "alice" },
+    });
+
+    expect(host.ctx.logger.info).toHaveBeenCalledWith(
+      expect.stringContaining("direct message"),
+      expect.objectContaining({ channelId: "dm-channel-1", authorId: "u1" }),
+    );
+    const posts = messagePosts(host.ctx);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toMatch(/\/channels\/dm-channel-1\/messages$/);
+    expect(posts[0].body.content).toContain("/clip");
+    expect(posts[0].body.content).toContain("/acp");
+    // Out of scope: nothing is created or routed to Paperclip.
+    expect(host.ctx.issues.list).not.toHaveBeenCalled();
+    expect(host.ctx.agents.invoke).not.toHaveBeenCalled();
+  });
+
+  it("ignores a DM from a bot", async () => {
+    const { host, onMessage } = await startInbound();
+
+    await onMessage({
+      id: "m2",
+      channel_id: "dm-channel-2",
+      content: "beep",
+      author: { id: "b1", username: "otherbot", bot: true },
+    });
+
+    expect(messagePosts(host.ctx)).toHaveLength(0);
+  });
+
+  it("still drops a non-reply guild message without answering it", async () => {
+    const { host, onMessage } = await startInbound();
+
+    await onMessage({
+      id: "m3",
+      channel_id: "guild-channel",
+      guild_id: "guild-1",
+      content: "chatter",
+      author: { id: "u2", username: "bob" },
+    });
+
+    expect(messagePosts(host.ctx)).toHaveLength(0);
+    expect(host.ctx.logger.info).not.toHaveBeenCalledWith(
+      expect.stringContaining("direct message"),
+      expect.anything(),
+    );
+  });
+
+  it("does not answer DMs when inbound handling is disabled", async () => {
+    const host = buildHost();
+    await definition().setup(host.ctx);
+    await host.deliver(COMPANY_A, storedConfig({ enableInbound: false, enableMediaPipeline: true }));
+    const onMessage = gatewayConnects[gatewayConnects.length - 1].onMessage;
+    expect(onMessage).toBeTypeOf("function");
+    host.ctx.http.fetch.mockClear();
+
+    await onMessage!({
+      id: "m4",
+      channel_id: "dm-channel-4",
+      content: "hello",
+      author: { id: "u4", username: "carol" },
+    });
+
+    expect(messagePosts(host.ctx)).toHaveLength(0);
+  });
+});
