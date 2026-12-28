@@ -223,6 +223,65 @@ describe("connectGateway", () => {
 
     result.close();
   });
+
+  it("requests DIRECT_MESSAGES alongside guild message intents when listening for messages (#54)", async () => {
+    class FakeWebSocket {
+      static instances: FakeWebSocket[] = [];
+      onopen: (() => void) | null = null;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onclose: ((event: { code: number; reason: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      sent: string[] = [];
+
+      constructor(_url: string) {
+        FakeWebSocket.instances.push(this);
+      }
+
+      send(payload: string) {
+        this.sent.push(payload);
+      }
+
+      close() {}
+    }
+
+    globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+
+    const { connectGateway } = await import("../src/gateway.js");
+    const ctx = makeCtx();
+    (ctx.http.fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({ url: "wss://gateway.discord.test" }),
+    });
+
+    const onMessage = vi.fn();
+    const result = await connectGateway(ctx, "fake-token", vi.fn(), onMessage, {
+      listenForMessages: true,
+      includeMessageContent: true,
+    });
+
+    const socket = FakeWebSocket.instances[0];
+    socket.onmessage?.({
+      data: JSON.stringify({ op: 10, d: { heartbeat_interval: 10000 }, s: null, t: null }),
+    });
+
+    const identify = JSON.parse(socket.sent[0] ?? "{}");
+    expect(identify.op).toBe(2);
+    const DIRECT_MESSAGES = 1 << 12;
+    expect(identify.d.intents & DIRECT_MESSAGES).toBe(DIRECT_MESSAGES);
+    expect(identify.d.intents).toBe(1 | 512 | 4096 | 32768);
+
+    // A DM dispatch (no guild_id) reaches the message handler.
+    const dm = {
+      id: "m1",
+      channel_id: "dm-1",
+      content: "hi",
+      author: { id: "u1", username: "alice" },
+    };
+    socket.onmessage?.({ data: JSON.stringify({ op: 0, d: dm, s: 2, t: "MESSAGE_CREATE" }) });
+    await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith(dm));
+
+    result.close();
+  });
 });
 
 describe("respondViaCallback", () => {
