@@ -31,6 +31,7 @@ import {
 import { handleInteraction, SLASH_COMMANDS, type CommandContext } from "./commands.js";
 import { runIntelligenceScan, runBackfill } from "./intelligence.js";
 import { connectGateway, type GatewayHandle, type MessageCreateEvent } from "./gateway.js";
+import { isFreshDirectMessage, handleFreshDirectMessage } from "./direct-messages.js";
 import {
   handleAcpOutput,
   routeMessageToAgent,
@@ -990,6 +991,7 @@ async function ingestInbound(
  * The trust boundary is here and is unchanged: a bot author is refused, and a
  * message that is not a reply to something this plugin posted is refused. Voice
  * does not relax either rule — it does not come through this function at all.
+ * A new direct message is answered with command help and never routed.
  */
 async function handleMessageCreate(
   ctx: PluginContext,
@@ -999,6 +1001,11 @@ async function handleMessageCreate(
   if (rt.config.enableInbound === false) return;
   // Ignore bot messages
   if (message.author.bot) return;
+  // A new DM gets a log line and a command help reply, nothing more (#54).
+  if (isFreshDirectMessage(message)) {
+    await handleFreshDirectMessage(ctx, rt.token, message);
+    return;
+  }
   // Only handle replies to other messages
   if (!message.message_reference?.message_id) return;
 
