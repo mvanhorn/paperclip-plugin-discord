@@ -108,6 +108,7 @@ This is that plugin.
 - Replies to issue notifications create issue comments automatically
 - Replies to escalation notifications resolve the escalation as a human reply
 - Message mappings stored per-channel/message for accurate routing
+- A direct message to the bot gets a reply listing the `/clip` and `/acp` commands. DMs are not routed to Paperclip and do not create issues
 - Enable/disable with `enableInbound` config toggle (default: true)
 
 ### Daily digest
